@@ -321,6 +321,26 @@ sub { font-size: .72em; vertical-align: baseline; position: relative; top: .22em
   .foot { padding: .7rem 1.6rem 0; font-size: .9rem; line-height: 1.3; } .foot span { display: none; }
 }
 
+/* ------------------------------------------------------------------ the password screen: until this device has the share link's password */
+.lock { position: fixed; inset: 0; z-index: 50; display: flex; align-items: center; justify-content: center; overflow-y: auto;
+  padding: 1.4rem; padding-top: calc(1.4rem + env(safe-area-inset-top, 0px)); background: var(--field); color: var(--on-field); }
+.lock[hidden] { display: none; }
+body.locked { overflow: hidden; }
+.lockbox { width: 100%; max-width: 24rem; display: flex; flex-direction: column; gap: .85rem; }
+.lockbox .top { margin-bottom: .5rem; }
+.lockbox .coin { width: 3.2rem; height: 3.2rem; }
+.lockbox h1 { font-size: 1.45rem; }
+.lockmsg { font-size: 1.08rem; line-height: 1.4; min-height: 2.8em; }
+.lockmsg.bad { color: #FFE3AE; font-weight: 600; }
+.lockbox label { font-size: .86rem; color: var(--on-field2); margin-bottom: -.45rem; }
+.lockbox input { width: 100%; padding: .78rem .9rem; border-radius: .6rem; border: 1px solid var(--field-rule); background: var(--field-well); color: var(--on-field);
+  font: 500 1.2rem/1.2 "Anek", system-ui, sans-serif; }
+.lockbox input:focus { outline: 2px solid var(--canary); outline-offset: 1px; }
+.lockbox button { padding: .9rem 1rem; border: 0; border-radius: .6rem; background: var(--canary); color: #1D1A00; font: 650 1.1rem/1 "Anek", system-ui, sans-serif; cursor: pointer; }
+.lockbox button:focus-visible { outline: 3px solid var(--on-field); outline-offset: 2px; }
+.lockbox button:disabled { opacity: .6; cursor: default; }
+.locknote { font-size: .84rem; color: var(--on-field2); }
+
 @media (prefers-reduced-motion: reduce) { .strip, .split i, .track i, .ruler .pin { transition: none; } .st.flowing::after, .takes button.busy svg { animation: none; } }
 </style></head>
 <body>
@@ -464,6 +484,16 @@ sub { font-size: .72em; vertical-align: baseline; position: relative; top: .22em
     <p class="foot" id="foot">Live and read-only, straight from the plant's Automated SCADA. The gas day runs from 06:00 to 06:00. <span>Running hours and trend lines come from its 5-minute data log. A greyed figure has stopped updating.</span></p>
   </div>
 </div>
+<div class="lock" id="lock" hidden>
+  <form class="lockbox" id="lockForm">
+    <div class="top"><img class="coin" id="lockCoin" alt=""><div class="who"><h1>Dushyant's Demeter</h1><p>Demeter Agro Energies, Kaithal</p></div></div>
+    <p class="lockmsg" id="lockMsg" role="status" aria-live="polite"></p>
+    <label for="lockPw">Plant SCADA password</label>
+    <input type="password" id="lockPw" name="password" autocomplete="current-password" autocapitalize="off" autocorrect="off" spellcheck="false" enterkeyhint="go">
+    <button type="submit" id="lockGo">Open the panel</button>
+    <p class="locknote">Kept on this device only, so it is asked just once. If the password is changed on the SCADA, the panel asks again.</p>
+  </form>
+</div>
 <script>
 // V-IEC share-link client for the browser/WebView (page must run on origin https://web.asean.v-iec.com)
 const VIEC = (() => {
@@ -502,13 +532,19 @@ const VIEC = (() => {
   }
   async function call(base, path, params = {}) {
     const r = await fetch(`${base}/${path}`, { method: "POST", headers: { wcommon: wcommon(params), "Content-Type": "application/x-www-form-urlencoded" }, body: new URLSearchParams(params).toString() });
-    const j = await r.json(); if (j.code !== 200) throw new Error(`${path}: ${j.code} ${j.msg}`); return j.result;
+    const j = await r.json(); if (j.code !== 200) throw Object.assign(new Error(`${path}: ${j.code} ${j.msg}`), { code: j.code, msg: j.msg }); return j.result;
   }
+  // The share link's password is not written in this page: each device is asked for it once and keeps it.
+  // Errors: needPassword (none given yet), badPassword (the share link turned it down: 7602 share_password_error)
   async function login(token, password, projectId) {
     sid = "";
     api = "https://api.asean.v-iec.com";
     let chk = await call(api + "/m4", "ztPublicView/checkZtPublicView", { token });
-    if (chk.isNeedPassword) chk = await call(api + "/m4", "ztPublicView/checkPassword", { password, token });
+    if (chk.isNeedPassword) {
+      if (!password) throw Object.assign(new Error("The share link needs its password"), { needPassword: true });
+      try { chk = await call(api + "/m4", "ztPublicView/checkPassword", { password, token }); }
+      catch (e) { if (e.code === 7602 || /password/i.test(e.msg || "")) e.badPassword = true; throw e; }
+    }
     sid = chk.freeSid;
     const p = (await call(api + "/m9", "ztProjectAction/getProject", { ztProjectId: projectId, appVersion: "2.1.0" })).ztProject;
     return { deviceId: p.deviceId, api, sid, projectInfo: p.projectInfo };
@@ -560,7 +596,15 @@ const VIEC = (() => {
 })();
 
 // ---------------------------------------------------------------- Dushyant's Demeter: live from the plant's Automated SCADA (the V-Box's V-IEC cloud page), read only
-const SHARE = { token: "585b58f923d145e8811de479935d02a8", password: "gas123", project: 10024701, page: "1732893983831" };
+const SHARE = { token: "585b58f923d145e8811de479935d02a8", project: 10024701, page: "1732893983831" };
+// the share link's password, as this device was given it (never in the page itself)
+const PW_KEY = "dd_share_pw";
+let sharePw = null; try { sharePw = localStorage.getItem(PW_KEY) || null; } catch (e) {}
+// a link may carry it after a #, as …/Daepl/#key=…: it is tried, kept on the device if it works, and taken out of the address bar
+let linkPw = null;
+(() => { const m = /(?:^#|&)key=([^&]*)/.exec(location.hash || ""); if (!m) return;
+  try { linkPw = decodeURIComponent(m[1]); } catch (e) { linkPw = m[1]; }
+  try { history.replaceState(null, "", location.pathname + location.search); } catch (e) {} })();
 const $ = id => document.getElementById(id);
 const TZ = "Asia/Kolkata";
 const fmtT = (ts, o = { hour: "2-digit", minute: "2-digit" }) => new Date(ts).toLocaleTimeString("en-GB", { ...o, hour12: false, timeZone: TZ });
@@ -572,6 +616,7 @@ const cls = (e, name, on) => { if (e) e.classList.toggle(name, !!on); };
 
 // live values: V-IEC tag -> { v, ok }, and when the last message came
 const live = { tags: {}, at: 0, hbAt: 0, hb: null, error: null };
+let locked = false;                                                // the password screen is up
 // a value counts as live only while the cloud connection is up, the V-Box says it is good, and (for the digester
 // values, which come through the digester PC) that PC's heartbeat is still ticking
 function val(tag) {
@@ -627,7 +672,7 @@ const CQB_FROM = Date.UTC(2026, 10, 17, 10, 47);                   // 16:17 Indi
 async function readLog(ids, from, to) {                            // one more try with a fresh log-in if the first is turned away
   let rows;
   try { rows = await VIEC.history(session.deviceId, ids, from, to); }
-  catch (e) { session = await VIEC.login(SHARE.token, SHARE.password, SHARE.project); rows = await VIEC.history(session.deviceId, ids, from, to); }
+  catch (e) { session = await VIEC.login(SHARE.token, sharePw, SHARE.project); rows = await VIEC.history(session.deviceId, ids, from, to); }
   for (const r of rows) if (r.t < CQB_FROM) delete r[L.cqb];
   return rows;
 }
@@ -804,7 +849,7 @@ function render() {
   const now = Date.now(), seen = !!live.at, connected = now - live.at < 90000, dgOk = now - live.hbAt < 120000;
   const stamp = t => fmtT(t, { hour: "2-digit", minute: "2-digit", second: "2-digit" });
   const c = $("conn"); c.className = "live " + (connected ? "ok" : seen || live.error ? "bad" : "");
-  html(c, connected ? `Live from the plant, ${stamp(live.at)}` : seen ? `No update since ${fmtT(live.at)}. Reconnecting…` : live.error ? "Can't reach the plant. Trying again…" : "Connecting to the plant…");
+  html(c, connected ? `Live from the plant, ${stamp(live.at)}` : locked ? "Waiting for the plant SCADA password" : seen ? `No update since ${fmtT(live.at)}. Reconnecting…` : live.error ? "Can't reach the plant. Trying again…" : "Connecting to the plant…");
   cls(document.body, "is-lost", seen && !connected);
   html("lost", seen && !connected ? `These are the readings from ${fmtT(live.at)}, not live ones.` : "");
 
@@ -1094,27 +1139,65 @@ $("takeShare").addEventListener("click", () => {
 });
 
 // ---- connection: log in to the share link, subscribe to the page, start again after any failure
-let ws = null, retry = null;
-async function connect() {
-  clearTimeout(retry);
-  try {
-    const s = session = await VIEC.login(SHARE.token, SHARE.password, SHARE.project);
-    loadLog();
-    ws = VIEC.socket(s, SHARE.project, SHARE.page, s.deviceId, tags => {
-      const now = Date.now();
-      for (const k in tags) live.tags[k] = tags[k];
-      live.at = now; live.error = null;
-      const hb = tags.DG3_HEARTBEAT; if (hb && hb.v !== live.hb) { live.hb = hb.v; live.hbAt = now; }
-    }, () => { ws = null; retry = setTimeout(connect, 10000); });
-  } catch (e) { live.error = String(e.message || e); retry = setTimeout(connect, 15000); }
+let ws = null, retry = null, gen = 0;
+function onTags(tags) {
+  const now = Date.now();
+  for (const k in tags) live.tags[k] = tags[k];
+  live.at = now; live.error = null;
+  const hb = tags.DG3_HEARTBEAT; if (hb && hb.v !== live.hb) { live.hb = hb.v; live.hbAt = now; }
 }
+function startLive(s) {                                            // logged in: subscribe to the page and read the log
+  session = s; live.error = null; lock(false); loadLog();
+  const my = ++gen; if (ws) { try { ws.close(); } catch (e) {} }
+  ws = VIEC.socket(s, SHARE.project, SHARE.page, s.deviceId, onTags, () => { if (my !== gen) return; ws = null; retry = setTimeout(connect, 10000); });
+}
+async function connect() {                                         // with the password this device keeps
+  clearTimeout(retry);
+  try { startLive(await VIEC.login(SHARE.token, sharePw, SHARE.project)); }
+  catch (e) {
+    if (e.needPassword) { lock(true, "first"); return; }                                       // not given on this device yet: wait for it
+    if (e.badPassword) { lock(true, "changed"); retry = setTimeout(connect, 300e3); return; }  // turned down: ask, and quietly try again in case it was a hiccup
+    live.error = String(e.message || e); retry = setTimeout(connect, 15000);
+  }
+}
+let checking = false;
+async function tryPassword(pw, fromLink) {                         // a password typed in, or carried by a link
+  if (checking) return; checking = true;
+  clearTimeout(retry); $("lockGo").disabled = true; lockMsg("Checking…");
+  try {
+    const s = await VIEC.login(SHARE.token, pw, SHARE.project);
+    sharePw = pw; try { localStorage.setItem(PW_KEY, pw); } catch (e) {}
+    $("lockPw").value = ""; startLive(s);
+  } catch (e) {
+    if (fromLink && sharePw) connect();                            // the link's password failed: carry on with the one kept here
+    else if (fromLink && !e.badPassword && !e.needPassword) { live.error = String(e.message || e); retry = setTimeout(() => tryPassword(pw, true), 15000); }
+    else { lock(true, e.badPassword ? (fromLink ? "link" : "wrong") : "offline"); if (sharePw) retry = setTimeout(connect, 300e3); }
+  } finally { checking = false; $("lockGo").disabled = false; }
+}
+const LOCK_TXT = {
+  first: ["Enter the plant SCADA password to see the live readings.", false],
+  changed: ["The plant SCADA password has changed. Enter the new one.", true],
+  link: ["The password in that link didn't work. Enter the current one.", true],
+  wrong: ["That password didn't work. Check it and try again.", true],
+  offline: ["Can't reach the plant to check it. Check the internet and try again.", true],
+};
+function lockMsg(t, bad) { const m = $("lockMsg"); m.textContent = t; cls(m, "bad", !!bad); }
+function lock(on, why) {
+  const was = locked; locked = !!on;
+  $("lock").hidden = !on; cls(document.body, "locked", on);
+  if (!on) return;
+  const [t, bad] = LOCK_TXT[why] || LOCK_TXT.first; lockMsg(t, bad);
+  if (!was || why === "wrong") { const i = $("lockPw"); if (why === "wrong") i.select(); try { i.focus({ preventScroll: true }); } catch (e) { i.focus(); } }
+}
+$("lockCoin").src = document.querySelector(".top .coin").src;
+$("lockForm").addEventListener("submit", e => { e.preventDefault(); const v = $("lockPw").value; if (v) tryPassword(v, false); });
 setInterval(() => { if (ws && Date.now() - live.at > 120000) { try { ws.close(); } catch (e) {} } }, 30000);   // a silent connection: start again
 function tick() { const n = Date.now(); html("clock", fmtT(n)); html("date", fmtD(n, { weekday: "short", day: "numeric", month: "short" })); }
 tick(); setInterval(tick, 1000); setInterval(applyTheme, 60000);
 setInterval(logTick, 15000);
 try { localStorage.removeItem("hist"); } catch (e) {}              // the trend points older versions kept on the device
 setInterval(render, 2000); render();
-connect();
+if (linkPw) tryPassword(linkPw, true); else connect();
 
 </script>
 </body></html>
