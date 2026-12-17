@@ -322,8 +322,8 @@ sub { font-size: .72em; vertical-align: baseline; position: relative; top: .22em
 }
 
 /* ------------------------------------------------------------------ the password screen: until this device has the share link's password */
-.lock { position: fixed; inset: 0; z-index: 50; display: flex; align-items: center; justify-content: center; overflow-y: auto;
-  padding: 1.4rem; padding-top: calc(1.4rem + env(safe-area-inset-top, 0px)); background: var(--field); color: var(--on-field); }
+.lock { position: fixed; inset: 0; z-index: 50; display: flex; align-items: flex-start; justify-content: center; overflow-y: auto;      /* high up: a phone's keyboard covers the lower half */
+  padding: 1.4rem; padding-top: calc(9vh + env(safe-area-inset-top, 0px)); background: var(--field); color: var(--on-field); }
 .lock[hidden] { display: none; }
 body.locked { overflow: hidden; }
 .lockbox { width: 100%; max-width: 24rem; display: flex; flex-direction: column; gap: .85rem; }
