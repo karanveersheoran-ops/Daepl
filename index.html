@@ -636,7 +636,8 @@ const Q = [
   { key: "ch4", tag: "CH4", log: 11317729, sym: "CH<sub>4</sub>", name: "Methane", unit: "%", dec: 2, lo: 90, hi: 100, lim: 95, min: true, near: 95.5, limTxt: "95 minimum" },
   { key: "co2", tag: "C02", log: 11317735, sym: "CO<sub>2</sub>", name: "Carbon dioxide", unit: "%", dec: 2, lo: 0, hi: 6, lim: 4, near: 3.5, limTxt: "4 maximum" },
   { key: "o2", tag: "O2", log: 11317741, sym: "O<sub>2</sub>", name: "Oxygen", unit: "%", dec: 2, lo: 0, hi: 1, lim: 0.5, near: 0.4, limTxt: "0.5 maximum" },
-  { key: "h2s", tag: "H2S_LOW_Local", log: 11317743, sym: "H<sub>2</sub>S", name: "Hydrogen sulphide", unit: "ppm", dec: 1, lo: 0, hi: 8, lim: 4.9, near: 3.5, limTxt: "5 maximum" },
+  // H2S_LOW: the analyser's value from the pure biogas PLC (register 908), on the SCADA page since 7 Dec 2026
+  { key: "h2s", tag: "H2S_LOW", alt: "H2S_LOW_Local", log: 11317743, sym: "H<sub>2</sub>S", name: "Hydrogen sulphide", unit: "ppm", dec: 1, lo: 0, hi: 8, lim: 4.9, near: 3.5, limTxt: "5 maximum" },
 ];
 const band = (v, q) => q.min ? (v >= q.near ? "ok" : v >= q.lim ? "warn" : "bad") : (v <= q.near ? "ok" : v <= q.lim ? "warn" : "bad");
 $("quality").innerHTML = Q.map(q => {
@@ -902,7 +903,8 @@ function render() {
 
   // gas quality
   for (const q of Q) {
-    const e = $("q_" + q.key), v = val(q.tag), b = !v.has ? null : band(v.v, q), live_ = v.has && v.fresh;
+    const v0 = val(q.tag), v = !v0.has && q.alt ? val(q.alt) : v0;
+    const e = $("q_" + q.key), b = !v.has ? null : band(v.v, q), live_ = v.has && v.fresh;
     e.className = "q " + (!live_ ? "off" : b);
     html(e.querySelector("[data-s]"), !v.has ? "No reading" : !v.fresh ? "Not updating" : { ok: "Within limit", warn: "Near the limit", bad: "Outside the limit" }[b]);
     const ve = e.querySelector("[data-v]"); html(ve, v.has ? nf(v.v, q.dec) : "–"); cls(ve, "stale", v.has && !v.fresh);
