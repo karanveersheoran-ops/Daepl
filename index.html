@@ -592,7 +592,7 @@ const VIEC = (() => {
     }
     return [...rows.values()].sort((a, b) => a.t - b.t);
   }
-  return { login, socket, history, md5 };
+  return { login, socket, history, md5, call: (mod, path, params) => call(api + mod, path, params) };
 })();
 
 // ---------------------------------------------------------------- Dushyant's Demeter: live from the plant's Automated SCADA (the V-Box's V-IEC cloud page), read only
@@ -1198,6 +1198,44 @@ setInterval(logTick, 15000);
 try { localStorage.removeItem("hist"); } catch (e) {}              // the trend points older versions kept on the device
 setInterval(render, 2000); render();
 if (linkPw) tryPassword(linkPw, true); else connect();
+
+// ---- what the share link sends, for setting the panel up: open the panel with ?diag (read-only, shows nothing the panel doesn't)
+if (/[?&]diag(?:[=&]|$)/.test(location.search)) (async () => {
+  const pre = document.createElement("pre"), out = [], show = () => { pre.textContent = out.join("\n"); };
+  pre.id = "diag"; pre.style.cssText = "position:fixed;inset:0;z-index:60;margin:0;overflow:auto;background:#fff;color:#000;font:12px/1.45 ui-monospace,monospace;padding:12px;white-space:pre-wrap";
+  document.body.appendChild(pre); out.push("Waiting for the plant…"); show();
+  for (let i = 0; i < 120 && !(session && live.at); i++) await new Promise(r => setTimeout(r, 500));
+  out.length = 0;
+  if (!session) { out.push("Not logged in" + (live.error ? ": " + live.error : "")); show(); return; }
+  out.push(`deviceId ${session.deviceId}, page ${SHARE.page}, live ${live.at ? new Date(live.at).toISOString() : "no"}, log ok ${log.ok}, log rows ${log.rows.length}`, "", `LIVE TAGS (${Object.keys(live.tags).length})`);
+  for (const k of Object.keys(live.tags).sort()) out.push(`  ${k} = ${live.tags[k].v}${live.tags[k].ok ? "" : "  (not ok)"}`);
+  out.push("", "LOG ITEMS THE PANEL READS, last 2 hours"); show();
+  for (const c of LOGCOLS) {
+    try { const r = await VIEC.history(session.deviceId, [c.id], Date.now() - 2 * 3600e3, Date.now()); out.push(`  ${c.id} ${c.name}: ${r.length} rows${r.length ? ", last " + r[r.length - 1][c.id] : ""}`); }
+    catch (e) { out.push(`  ${c.id} ${c.name}: ERR ${e.message || e}`); }
+    show();
+  }
+  try { const r = await VIEC.history(session.deviceId, PANEL_IDS, Date.now() - 2 * 3600e3, Date.now()); out.push(`  all the panel's items together: ${r.length} rows`); }
+  catch (e) { out.push(`  all the panel's items together: ERR ${e.message || e}`); }
+  out.push("", "LOG GROUPS AND ITEMS ON THE V-BOX"); show();
+  try {
+    const g = await VIEC.call("/m2", "hisDir/getHisGroup", { deviceId: session.deviceId });
+    out.push("  groups: " + JSON.stringify(g).slice(0, 1500)); show();
+    const list = Array.isArray(g) ? g : (g && (g.list || g.hisGroupList || g.groupList || g.data)) || [];
+    for (const d of list) {
+      const dirId = d.id || d.dirId || d.groupId; if (!dirId) continue;
+      try {
+        const c = await VIEC.call("/m2", "hisConfig/getHisConfig", { deviceId: session.deviceId, dirId });
+        const items = Array.isArray(c) ? c : (c && (c.list || c.hisConfigList || c.data)) || [];
+        out.push(`  group ${dirId} ${d.name || ""}: ${items.length} items`);
+        for (const it of items) out.push(`    ${it.id} ${it.name} rid ${it.rid} addr ${it.addr} from ${it.createDate || ""}`);
+        if (!items.length) out.push("    " + JSON.stringify(c).slice(0, 800));
+      } catch (e) { out.push(`  group ${dirId}: ERR ${e.message || e}`); }
+      show();
+    }
+  } catch (e) { out.push("  ERR " + (e.message || e)); }
+  show();
+})();
 
 </script>
 </body></html>
