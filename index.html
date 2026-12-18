@@ -1201,6 +1201,27 @@ try { localStorage.removeItem("hist"); } catch (e) {}              // the trend 
 setInterval(render, 2000); render();
 if (linkPw) tryPassword(linkPw, true); else connect();
 
+// ---- the Android app's Home screen widget: the same figures as this page, handed to the app (app v4.1 and later; nothing leaves the phone)
+let widgetAt = 0, widgetSent = "";
+setInterval(() => {
+  if (!(window.Android && Android.widget)) return;
+  const now = Date.now(), connected = now - live.at < 90000;
+  let snap;
+  if (locked) snap = { v: 1, locked: true };
+  else if (!connected) return;
+  else {
+    const F = figures(), T = F.today, P = F.prev;
+    snap = { v: 1, t: live.at, kg: T && T.kg != null ? nf(T.kg) : null, est: !!(T && !T.kgExact), sm3: T ? nf(T.sm3) : null,
+      kgPrev: P && P.kg != null ? nf(P.kg) : null, sm3Prev: P ? nf(P.sm3) : null,
+      q: Q.map(q => { const v0 = val(q.tag), v = !v0.has && q.alt ? val(q.alt) : v0, ok = v.has && v.fresh;
+        return { k: q.key, v: ok ? nf(v.v, q.dec) : null, b: ok ? band(v.v, q) : null }; }) };
+  }
+  const body = JSON.stringify({ ...snap, t: 0 });
+  if (body === widgetSent && now - widgetAt < 60000) return;      // unchanged: once a minute is enough
+  widgetSent = body; widgetAt = now;
+  try { Android.widget(JSON.stringify(snap)); } catch (e) {}
+}, 3000);
+
 // ---- what the share link sends, for setting the panel up: open the panel with ?diag (read-only, shows nothing the panel doesn't)
 if (/[?&]diag(?:[=&]|$)/.test(location.search)) (async () => {
   const pre = document.createElement("pre"), out = [], show = () => { pre.textContent = out.join("\n"); };

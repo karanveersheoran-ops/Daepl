@@ -3,6 +3,7 @@ package app.demeter.plantpanel;
 import android.app.Activity;
 import android.app.AlertDialog;
 import android.content.ContentValues;
+import android.content.Context;
 import android.content.DialogInterface;
 import android.content.Intent;
 import android.graphics.Color;
@@ -78,9 +79,8 @@ public class MainActivity extends Activity {
         web.addJavascriptInterface(new Phone(), "Android");                      // lets the page save a data-log sheet on the phone
         setContentView(web);
         immersive();
-        String html = read(cacheFile());
-        if (!looksRight(html)) html = asset("panel.html");
-        show(html);
+        show(panelHtml(this));
+        Widget.schedule(this, false);
         ui.postDelayed(periodic, 1500);                                          // then the newest panel from the website, and again every few hours
     }
 
@@ -117,7 +117,7 @@ public class MainActivity extends Activity {
                 ui.post(new Runnable() {
                     @Override public void run() {
                         fetching = false;
-                        if (page != null && !page.equals(shown)) { write(cacheFile(), page); show(page); }
+                        if (page != null && !page.equals(shown)) { write(cacheFile(MainActivity.this), page); show(page); }
                     }
                 });
             }
@@ -199,6 +199,8 @@ public class MainActivity extends Activity {
                 return "error:" + e.getMessage();
             }
         }
+        /** The page's figures, for the Home screen widget. Kept on the phone. */
+        @JavascriptInterface public void widget(String json) { Widget.save(MainActivity.this, json); }
         @JavascriptInterface public void openFile() { hand(Intent.ACTION_VIEW); }
         @JavascriptInterface public void shareFile() { hand(Intent.ACTION_SEND); }
     }
@@ -226,11 +228,17 @@ public class MainActivity extends Activity {
     }
 
     // ---- files
-    private File cacheFile() { return new File(getFilesDir(), "panel.html"); }
+    static File cacheFile(Context c) { return new File(c.getFilesDir(), "panel.html"); }
 
-    private String asset(String name) {
+    /** The newest panel page this device has: the last one fetched from the website, else the one built into the app. */
+    static String panelHtml(Context c) {
+        String html = read(cacheFile(c));
+        return looksRight(html) ? html : asset(c, "panel.html");
+    }
+
+    private static String asset(Context c, String name) {
         try {
-            return slurp(getAssets().open(name));
+            return slurp(c.getAssets().open(name));
         } catch (Exception e) {
             return "<body style='background:#0C6B33;color:#fff;font:18px sans-serif;padding:24px'>Couldn't open the panel: " + e + "</body>";
         }

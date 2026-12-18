@@ -12,3 +12,5 @@ A small WebView app for phones, tablets and Android TVs (package `app.demeter.pl
 Building: `build.sh` (Ubuntu's `aapt`, `dalvik-exchange`, `zipalign`, `apksigner`, `android-sdk-platform-23` packages).
 Put `index.html` into `assets/panel.html` first. The signing key is **not** in this repository; the owner keeps it.
 An APK signed with another key can't update an installed one: the old app has to be uninstalled first.
+
+- Home screen widget (v4.1): `Widget` draws it, `WidgetJob` runs the panel page out of sight about every 15 minutes and the page hands its figures over through `Android.widget(json)`, so the widget and the app show the same numbers.
